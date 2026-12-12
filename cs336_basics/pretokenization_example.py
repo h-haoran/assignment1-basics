@@ -1,6 +1,40 @@
 import os
 from typing import BinaryIO
+import regex as re
 
+
+PAT = r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+"""
+def train_bpe(
+    input_path: str,
+    vocab_size: int,
+    special_tokens: list[str]
+) -> tuple[dict[int, bytes], list[tuple[bytes, bytes]]]:
+    # Vocabulary initialization
+    vocab = {i: bytes([i]) for i in range(256)}
+    for i, s_t in range(special_tokens):
+        vocab[vocab_size + i] = special_tokens.encode("utf-8") 
+    
+    # Pre-tokenization
+
+    text: str
+    nMerges: int
+    word_freqs: dict[tuple[bytes, ...], int] = {}
+    pair_freqs: dict[tuple[bytes, bytes], int] = {}
+    
+
+    pair_to_word: dict[tuple[bytes,bytes], tuple[bytes, ...]] # which words contains the pair
+
+    for word in re.finditer(PAT, text):
+        b = word.encode("utf-8")
+
+        for i in range(1, b.size()):
+            pair_to_word[(b[i-1],b[i])] += 1 
+
+
+
+   # Merge
+
+    
 
 def find_chunk_boundaries(
     file: BinaryIO,
@@ -60,3 +94,4 @@ with open(..., "rb") as f:
         f.seek(start)
         chunk = f.read(end - start).decode("utf-8", errors="ignore")
         # Run pre-tokenization on your chunk and store the counts for each pre-token
+        
