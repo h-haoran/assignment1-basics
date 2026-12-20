@@ -29,17 +29,17 @@ def bp(b1: bytes, b2: bytes) -> tuple[bytes,bytes]:
     return tuple([b1,b2])
 
 class BPE_Engine:
-    def __init__(self, words: list[str]):
+    def __init__(self, words: dict[str, int]):
         self.word_freqs: dict[tuple[bytes, ...], int] = defaultdict(int)
         self.pair_freqs: dict[tuple[bytes, bytes], int] = defaultdict(int)
         self.pair_2_words: dict[tuple[bytes, bytes], set[tuple[bytes, ...]]] = defaultdict(set)
-        for word_str in words:
+        for word_str, frq in words.items():
             b = word_str.encode("utf-8")
             word = tuple(b[i:i+1] for i in range(len(b)))
-            self.word_freqs[word] += 1
+            self.word_freqs[word] += frq
             for i in range(1, len(b)):
                 pair = tuple([b[i-1:i],b[i:i+1]])
-                self.pair_freqs[pair] += 1
+                self.pair_freqs[pair] += frq
                 self.pair_2_words[pair].add(word)
         self.heap=[MaxHeapItem(val, key) for key, val in self.pair_freqs.items()]
         heapq.heapify(self.heap)
@@ -92,8 +92,7 @@ class BPE_Engine:
         #     print(f"Key: {k} -> Value: {v}")   
 
 def main():
-    words = ["low"] * 5 + ["widest"] * 3 + ["lower"] * 2 + ["newest"] * 6
-    # words = ["the", "cat", "ate"]
+    words = {"low":  5, "widest": 3, "lower": 2, "newest": 6}
     bpe = BPE_Engine(words)
     bpe.print()
     for i in range(6):
