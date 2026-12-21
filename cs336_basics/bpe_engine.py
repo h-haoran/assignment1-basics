@@ -60,7 +60,8 @@ class BPE_Engine:
                 cur_pair = bp(pre, word[i])
                 old_pair = bp(word[i-1], word[i])
                 self.pair_freqs[old_pair] -= freq
-                heapq.heappush(self.heap, MaxHeapItem(self.pair_freqs[old_pair], old_pair))
+                if self.pair_freqs[old_pair] > 0:
+                    heapq.heappush(self.heap, MaxHeapItem(self.pair_freqs[old_pair], old_pair))
                 self.pair_2_words[old_pair].discard(word)
                 if cur_pair == top_pair:
                     pre = word[i-1] + word[i]
