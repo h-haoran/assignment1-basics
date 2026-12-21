@@ -29,10 +29,12 @@ def bp(b1: bytes, b2: bytes) -> tuple[bytes,bytes]:
     return tuple([b1,b2])
 
 class BPE_Engine:
-    def __init__(self, words: dict[str, int]):
+    def __init__(self, words: dict[str, int], vocab: dict[int, bytes]):
+        self.vocab = vocab
         self.word_freqs: dict[tuple[bytes, ...], int] = defaultdict(int)
         self.pair_freqs: dict[tuple[bytes, bytes], int] = defaultdict(int)
         self.pair_2_words: dict[tuple[bytes, bytes], set[tuple[bytes, ...]]] = defaultdict(set)
+        self.merges:list[tuple[bytes, bytes]] = []
         for word_str, frq in words.items():
             b = word_str.encode("utf-8")
             word = tuple(b[i:i+1] for i in range(len(b)))
@@ -46,23 +48,27 @@ class BPE_Engine:
     
     def merge(self):
         top_pair, _ = self.pop() 
-        new_words = []
         # avoid delete in iteration
+        self.vocab[len(self.vocab)] = b"".join(top_pair)
+        self.merges.append(top_pair)
         for word in list(self.pair_2_words[top_pair]):
             # clean + merge 
             freq = self.word_freqs[word]
             pre = word[0]
             new_word = []
             for i in range(1, len(word)):
-                cur_pair = bp(word[i-1], word[i])
-                self.pair_freqs[cur_pair] -= freq
-                self.pair_2_words[cur_pair].discard(word)
+                cur_pair = bp(pre, word[i])
+                old_pair = bp(word[i-1], word[i])
+                self.pair_freqs[old_pair] -= freq
+                heapq.heappush(self.heap, MaxHeapItem(self.pair_freqs[old_pair], old_pair))
+                self.pair_2_words[old_pair].discard(word)
                 if cur_pair == top_pair:
                     pre = word[i-1] + word[i]
                 else:
                     new_word.append(pre)
                     pre = word[i]
             new_word.append(pre)
+
             new_word = tuple(new_word)
             self.word_freqs[new_word] = freq
             del self.word_freqs[word]
@@ -71,7 +77,9 @@ class BPE_Engine:
                 self.pair_freqs[cur_pair] += freq
                 self.pair_2_words[cur_pair].add(new_word)
                 heapq.heappush(self.heap, MaxHeapItem(self.pair_freqs[cur_pair], cur_pair))
-                    
+    def output(self):
+        return self.vocab, self.merges
+
     def pop(self):
         while self.heap:
             val, key = heapq.heappop(self.heap)
@@ -92,12 +100,14 @@ class BPE_Engine:
         #     print(f"Key: {k} -> Value: {v}")   
 
 def main():
-    words = {"low":  5, "widest": 3, "lower": 2, "newest": 6}
-    bpe = BPE_Engine(words)
-    bpe.print()
-    for i in range(6):
+    # words = {"low":  5, "widest": 3, "lower": 2, "newest": 6}
+    words = {"aaa": 1}
+    bpe = BPE_Engine(words, {})
+    for i in range(1):
         bpe.merge()
         bpe.print()
+
+    print(bpe.output())
 
 
 if __name__ == "__main__":

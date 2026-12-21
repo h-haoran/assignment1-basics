@@ -72,9 +72,7 @@ def pretokenize_chunk(
     str_counts: Counter[str] = Counter()
     for chunk in chunks:
         str_counts.update(match.group() for match in PAT.finditer(chunk))
-
-    return Counter({tok.encode("utf-8"): count for tok, count in str_counts.items()})
-
+    return str_counts
 
 with open("/Users/haoranh/code/cs336/assignment1-basics/data/owt_valid.txt", "rb") as f:
     num_processes = 4
@@ -92,48 +90,44 @@ with open("/Users/haoranh/code/cs336/assignment1-basics/data/owt_valid.txt", "rb
 
 
 
-# def train_bpe(
-#     input_path: str,
-#     vocab_size: int,
-#     special_tokens: list[str]
-# ) -> tuple[dict[int, bytes], list[tuple[bytes, bytes]]]:
-#     with open(input_path, "rb") as f:
-#         num_processes = 4
-#         boundaries = find_chunk_boundaries(f, num_processes, b"<|endoftext|>")
-#         print(boundaries)
-#         # The following is a serial implementation, but you can parallelize this
-#         # by sending each start/end pair to a set of processes.
-#         for start, end in zip(boundaries[:-1], boundaries[1:]):
-#             f.seek(start)
-#             chunk = f.read(end - start).decode("utf-8", errors="ignore")
-#             # Run pre-tokenization on your chunk and store the counts for each pre-token
-#             print(pretokenize_chunk(chunk, special_tokens))
-                                       
+def train_bpe(
+    input_path: str,
+    vocab_size: int,
+    special_tokens: list[str]
+) -> tuple[dict[int, bytes], list[tuple[bytes, bytes]]]:
+    # Vocabulary initialization
+    vocab = {i: bytes([i]) for i in range(256)}
+    for i, tok in range(special_tokens):
+        vocab[len(vocab)] = tok.encode("utf-8") 
+
+    with open(input_path, "rb") as f:
+        num_processes = 4
+        boundaries = find_chunk_boundaries(f, num_processes, b"<|endoftext|>")
+        # The following is a serial implementation, but you can parallelize this
+        # by sending each start/end pair to a set of processes.
+        for start, end in zip(boundaries[:-1], boundaries[1:]):
+            f.seek(start)
+            chunk = f.read(end - start).decode("utf-8", errors="ignore")
+            # Run pre-tokenization on your chunk and store the counts for each pre-token
+            words_dict = pretokenize_chunk(chunk, special_tokens)
+
+        # Merge
+        bpe = bpe_engine.BPE_Engine(words_dict, vocab)
+        nMerges = vocab_size - len(vocab)
+        assert nMerges >= 0
+        for i in range(nMerges):
+            bpe.merge()   
+        return bpe.output()
+
+   
     
 
-#     # Vocabulary initialization
-#     vocab = {i: bytes([i]) for i in range(256)}
-#     for i, s_t in range(special_tokens):
-#         vocab[vocab_size + i] = special_tokens.encode("utf-8") 
-    
-
-#     text: str
-#     nMerges: int
-#     word_freqs: dict[tuple[bytes, ...], int] = {}
-#     pair_freqs: dict[tuple[bytes, bytes], int] = {}
-    
-
-#     pair_to_word: dict[tuple[bytes,bytes], tuple[bytes, ...]] # which words contains the pair
-
-#     for word in re.finditer(PAT, text):
-#         b = word.encode("utf-8")
-
-#         for i in range(1, b.size()):
-#             pair_to_word[(b[i-1],b[i])] += 1 
+  
 
 
 
-#    # Merge
+
+
 
     
 
