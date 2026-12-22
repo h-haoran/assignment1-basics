@@ -6,7 +6,6 @@ from cs336_basics import bpe_engine
 
 # pattern to find word
 PAT =  re.compile(r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+""")
-BYTE_TABLE = tuple(bytes([i]) for i in range(256))
 
 def find_chunk_boundaries(
     file: BinaryIO,
@@ -55,8 +54,8 @@ def find_chunk_boundaries(
     return sorted(set(chunk_boundaries))
 
 def pretokenize_chunk(
-    text: str, special_tokens: list[str]
-) -> Counter[bytes]:
+    text: str, special_tokens: list[str], counter: Counter[str]
+):
     """Pre-tokenizes a text chunk into {pretoken_bytes: count}."""
     if special_tokens:
         escaped = [
@@ -69,26 +68,8 @@ def pretokenize_chunk(
 
     # Count strings first (Counter.update uses a C fast-path), then UTF-8 encode
     # once per unique pre-token instead of once per occurrence.
-    str_counts: Counter[str] = Counter()
     for chunk in chunks:
-        str_counts.update(match.group() for match in PAT.finditer(chunk))
-    return str_counts
-
-with open("/Users/haoranh/code/cs336/assignment1-basics/data/owt_valid.txt", "rb") as f:
-    num_processes = 4
-    boundaries = find_chunk_boundaries(f, num_processes, b"<|endoftext|>")
-    print(boundaries)
-    # The following is a serial implementation, but you can parallelize this
-    # by sending each start/end pair to a set of processes.
-    for start, end in zip(boundaries[:-1], boundaries[1:]):
-        f.seek(start)
-        chunk = f.read(end - start).decode("utf-8", errors="ignore")
-        # Run pre-tokenization on your chunk and store the counts for each pre-token
-        words_dict = pretokenize_chunk(chunk, special_tokens=["<|endoftext|>"])
-        merger = bpe_engine.BPE_Engine(words_dict)                              
-        
-
-
+        counter.update(match.group() for match in PAT.finditer(chunk))
 
 def train_bpe(
     input_path: str,
@@ -97,19 +78,27 @@ def train_bpe(
 ) -> tuple[dict[int, bytes], list[tuple[bytes, bytes]]]:
     # Vocabulary initialization
     vocab = {i: bytes([i]) for i in range(256)}
-    for i, tok in range(special_tokens):
+    for tok in special_tokens:
         vocab[len(vocab)] = tok.encode("utf-8") 
 
     with open(input_path, "rb") as f:
         num_processes = 4
-        boundaries = find_chunk_boundaries(f, num_processes, b"<|endoftext|>")
+        boundaries: list[int] = []
+        if len(special_tokens) == 0:
+            f.seek(0, os.SEEK_END)
+            file_size = f.tell()
+            f.seek(0)
+            boundaries = [0, file_size] 
+        else:
+            boundaries = find_chunk_boundaries(f, num_processes, special_tokens[0].encode("utf-8"))
         # The following is a serial implementation, but you can parallelize this
         # by sending each start/end pair to a set of processes.
+        words_dict = Counter()
         for start, end in zip(boundaries[:-1], boundaries[1:]):
             f.seek(start)
             chunk = f.read(end - start).decode("utf-8", errors="ignore")
             # Run pre-tokenization on your chunk and store the counts for each pre-token
-            words_dict = pretokenize_chunk(chunk, special_tokens)
+            pretokenize_chunk(chunk, special_tokens, words_dict)
 
         # Merge
         bpe = bpe_engine.BPE_Engine(words_dict, vocab)
