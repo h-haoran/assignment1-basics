@@ -1,4 +1,5 @@
 import os
+import multiprocessing as mp
 from typing import BinaryIO
 from collections import Counter
 import regex as re
@@ -56,7 +57,7 @@ def find_chunk_boundaries(
 def pretokenize_chunk(
     text: str, special_tokens: list[str], counter: Counter[str]
 ):
-    """Pre-tokenizes a text chunk into {pretoken_bytes: count}."""
+    """Pre-tokenizes a text chunk and accumulates {pretoken_str: count} into counter."""
     if special_tokens:
         escaped = [
             re.escape(tok)
@@ -71,6 +72,22 @@ def pretokenize_chunk(
     for chunk in chunks:
         counter.update(match.group() for match in PAT.finditer(chunk))
 
+def _pretokenize_slice(
+    args: tuple[str, int, int, list[str]],
+) -> Counter[str]:
+    """Top-level worker: reads [start, end) from disk and returns local pre-token counts."""
+    input_path, start, end, special_tokens = args
+    counter: Counter[str] = Counter()
+    if start >= end:
+        return counter
+
+    with open(input_path, "rb") as f:
+        f.seek(start)
+        chunk = f.read(end - start).decode("utf-8", errors="ignore")
+
+    pretokenize_chunk(chunk, special_tokens, counter)
+    return counter
+
 def train_bpe(
     input_path: str,
     vocab_size: int,
@@ -79,10 +96,10 @@ def train_bpe(
     # Vocabulary initialization
     vocab = {i: bytes([i]) for i in range(256)}
     for tok in special_tokens:
-        vocab[len(vocab)] = tok.encode("utf-8") 
+        vocab[len(vocab)] = tok.encode("utf-8")
 
     with open(input_path, "rb") as f:
-        num_processes = 4
+        num_processes = os.cpu_count() or 4
         boundaries: list[int] = []
         if len(special_tokens) == 0:
             f.seek(0, os.SEEK_END)
@@ -91,32 +108,26 @@ def train_bpe(
             boundaries = [0, file_size] 
         else:
             boundaries = find_chunk_boundaries(f, num_processes, special_tokens[0].encode("utf-8"))
-        # The following is a serial implementation, but you can parallelize this
-        # by sending each start/end pair to a set of processes.
-        words_dict = Counter()
-        for start, end in zip(boundaries[:-1], boundaries[1:]):
-            f.seek(start)
-            chunk = f.read(end - start).decode("utf-8", errors="ignore")
-            # Run pre-tokenization on your chunk and store the counts for each pre-token
-            pretokenize_chunk(chunk, special_tokens, words_dict)
+    tasks = [(input_path, start, end, special_tokens)
+        for start, end in zip(boundaries[:-1], boundaries[1:])
+        if start < end
+    ]
 
-        # Merge
-        bpe = bpe_engine.BPE_Engine(words_dict, vocab)
-        nMerges = vocab_size - len(vocab)
-        assert nMerges >= 0
-        for i in range(nMerges):
-            bpe.merge()   
-        return bpe.output()
+    words_dict: Counter[str] = Counter()
+    if len(tasks) <= 1:
+        # Fast path: skip process-spawn overhead when there is only 1 chunk (e.g. corpus.en)
+        for task in tasks:
+            words_dict.update(_pretokenize_slice(task))
+    else:
+        workers = min(num_processes, len(tasks))
+        with mp.Pool(processes=workers) as pool:
+            for chunk_counts in pool.imap_unordered(_pretokenize_slice, tasks):
+                words_dict.update(chunk_counts)
 
-   
-    
-
-  
-
-
-
-
-
-
-    
-
+    # Merge
+    bpe = bpe_engine.BPE_Engine(words_dict, vocab)
+    n_merges = vocab_size - len(vocab)
+    assert n_merges >= 0
+    for i in range(n_merges):
+        bpe.merge()   
+    return bpe.output()
